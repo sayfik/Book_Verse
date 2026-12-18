@@ -1,0 +1,659 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default-Deny Catch-All)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Global Hardened Primitives
+    // =========================================================================
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidSlug(slug) {
+      return slug is string && slug.size() >= 1 && slug.size() <= 140 && slug.matches('^[a-z0-9-]+$');
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.size() >= 3 && email.size() <= 200 && email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    // Compact strict localized map validator (exact 3 keys: en, ru, uz)
+    function isValidLocalizedText(obj, maxLen) {
+      return obj is map
+        && obj.size() == 3
+        && obj.en is string && obj.en.size() >= 1 && obj.en.size() <= maxLen
+        && obj.ru is string && obj.ru.size() >= 1 && obj.ru.size() <= maxLen
+        && obj.uz is string && obj.uz.size() >= 1 && obj.uz.size() <= maxLen;
+    }
+
+    function isLocalizedMap(obj) {
+      return obj is map && obj.size() == 3 && obj.en is string && obj.ru is string && obj.uz is string;
+    }
+
+    // Trusted RBAC Admin Check: bootstrapped verified owner email OR explicit /admins/{uid} grant
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'komilsay777@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // =========================================================================
+    // Entity Validation Blueprints (Anti-Update-Gap)
+    // =========================================================================
+
+    function isValidUser(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'role',
+          'avatarUrl', 'phone', 'city', 'country', 'address', 'postalCode',
+          'telegramChatId', 'telegramUsername',
+          'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && isValidEmail(data.email)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['customer', 'admin']
+        && isValidOptionalString(data, 'avatarUrl', 250000)
+        && isValidOptionalString(data, 'phone', 40)
+        && isValidOptionalString(data, 'city', 100)
+        && isValidOptionalString(data, 'country', 100)
+        && isValidOptionalString(data, 'address', 240)
+        && isValidOptionalString(data, 'postalCode', 30)
+        && isValidOptionalString(data, 'telegramChatId', 40)
+        && isValidOptionalString(data, 'telegramUsername', 80)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminGrant(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && isValidEmail(data.email)
+        && data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCategory(data, categoryId) {
+      return data.keys().hasAll(['id', 'slug', 'name', 'description', 'displayOrder', 'published', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'slug', 'name', 'description', 'displayOrder', 'published', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id == categoryId && isValidId(data.id)
+        && isValidSlug(data.slug)
+        && isValidLocalizedText(data.name, 120)
+        && isValidLocalizedText(data.description, 600)
+        && data.displayOrder is number && data.displayOrder >= 0 && data.displayOrder <= 1000
+        && data.published is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCoverStyle(style) {
+      return style is map
+        && style.size() == 5
+        && style.bgFrom is string && style.bgFrom.size() <= 30
+        && style.bgTo is string && style.bgTo.size() <= 30
+        && style.foilColor is string && style.foilColor.size() <= 30
+        && style.motif is string && style.motif.size() <= 30
+        && style.imprint is string && style.imprint.size() <= 60;
+    }
+
+    function isValidBook(data, bookId) {
+      return data.keys().hasOnly([
+          'id', 'slug', 'title', 'subtitle', 'author', 'category', 'categoryId',
+          'collectionIds', 'editionLanguage', 'availableLanguages', 'publishedYear',
+          'pages', 'publisher', 'dimensions', 'paperStock', 'rating', 'reviewCount',
+          'featured', 'bestseller', 'newRelease', 'published', 'price', 'stock',
+          'isbn', 'coverImage', 'coverStyle', 'editions', 'synopsis', 'editorialNote',
+          'excerptChapterTitle', 'excerpt', 'createdAt', 'updatedAt'
+        ])
+        && data.id == bookId && isValidId(data.id)
+        && isValidSlug(data.slug)
+        && isValidLocalizedText(data.title, 200)
+        && isLocalizedMap(data.subtitle)
+        && isValidLocalizedText(data.author, 160)
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && isValidId(data.categoryId)
+        && data.collectionIds is list && data.collectionIds.size() <= 10
+        && data.editionLanguage in ['en', 'ru', 'uz']
+        && data.availableLanguages is list && data.availableLanguages.size() >= 1 && data.availableLanguages.size() <= 5
+        && data.publishedYear is number && data.publishedYear >= 1400 && data.publishedYear <= 2100
+        && data.pages is number && data.pages >= 1 && data.pages <= 10000
+        && isLocalizedMap(data.publisher)
+        && data.dimensions is string && data.dimensions.size() >= 1 && data.dimensions.size() <= 60
+        && isLocalizedMap(data.paperStock)
+        && data.rating is number && data.rating >= 0 && data.rating <= 5
+        && data.reviewCount is number && data.reviewCount >= 0 && data.reviewCount <= 1000000
+        && data.featured is bool
+        && (!('bestseller' in data) || data.bestseller is bool)
+        && (!('newRelease' in data) || data.newRelease is bool)
+        && data.published is bool
+        && data.price is number && data.price >= 0 && data.price <= 50000
+        && data.stock is number && data.stock >= 0 && data.stock <= 100000
+        && data.isbn is string && data.isbn.size() >= 5 && data.isbn.size() <= 40
+        && isValidOptionalString(data, 'coverImage', 250000)
+        && data.coverStyle is map && data.coverStyle.size() == 5
+        && data.editions is list && data.editions.size() >= 1 && data.editions.size() <= 8
+        && isLocalizedMap(data.synopsis)
+        && isLocalizedMap(data.editorialNote)
+        && isLocalizedMap(data.excerptChapterTitle)
+        && isLocalizedMap(data.excerpt)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCart(data, userId) {
+      return data.keys().hasAll(['userId', 'items', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'items', 'appliedPromo', 'updatedAt'])
+        && data.userId is string && data.userId == userId && data.userId == request.auth.uid
+        && data.items is list && data.items.size() <= 50
+        && (data.items.size() == 0 || data.items[0] is map)
+        && isValidOptionalString(data, 'appliedPromo', 40)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFavorites(data, userId) {
+      return data.keys().hasAll(['userId', 'bookIds', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'bookIds', 'updatedAt'])
+        && data.userId is string && data.userId == userId && data.userId == request.auth.uid
+        && data.bookIds is list && data.bookIds.size() <= 100
+        && (data.bookIds.size() == 0 || data.bookIds[0] is string)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidShipping(shipping) {
+      return shipping is map
+        && shipping.keys().hasAll(['fullName', 'email', 'phone', 'country', 'city', 'address', 'postalCode'])
+        && shipping.keys().hasOnly(['fullName', 'email', 'phone', 'country', 'city', 'address', 'postalCode', 'notes'])
+        && shipping.fullName is string && shipping.fullName.size() >= 1 && shipping.fullName.size() <= 140
+        && isValidEmail(shipping.email)
+        && shipping.phone is string && shipping.phone.size() >= 3 && shipping.phone.size() <= 40
+        && shipping.country is string && shipping.country.size() >= 1 && shipping.country.size() <= 100
+        && shipping.city is string && shipping.city.size() >= 1 && shipping.city.size() <= 100
+        && shipping.address is string && shipping.address.size() >= 1 && shipping.address.size() <= 240
+        && shipping.postalCode is string && shipping.postalCode.size() >= 1 && shipping.postalCode.size() <= 30
+        && isValidOptionalString(shipping, 'notes', 500);
+    }
+
+    function isValidOrder(data, orderId) {
+      return data.keys().hasAll([
+          'id', 'orderNumber', 'userId', 'status', 'paymentStatus', 'items',
+          'subtotal', 'discount', 'shippingCost', 'total', 'deliveryMethod',
+          'paymentMethod', 'shipping', 'estimatedDelivery', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'orderNumber', 'userId', 'status', 'paymentStatus', 'paymentId',
+          'simulatedRef', 'inventoryDeducted', 'items',
+          'subtotal', 'discount', 'promoCode', 'shippingCost', 'total', 'deliveryMethod',
+          'paymentMethod', 'shipping', 'estimatedDelivery', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == orderId && isValidId(data.id)
+        && data.orderNumber is string && data.orderNumber.size() >= 4 && data.orderNumber.size() <= 40
+        && isValidId(data.userId)
+        && data.status in ['pending', 'confirmed', 'preparing', 'shipped', 'delivered', 'cancelled']
+        && data.paymentStatus in ['pending', 'successful', 'failed', 'refunded']
+        && isValidOptionalString(data, 'paymentId', 128)
+        && isValidOptionalString(data, 'simulatedRef', 80)
+        && (!('inventoryDeducted' in data) || data.inventoryDeducted is bool)
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 50
+        && data.items[0] is map
+        && data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 500000
+        && data.discount is number && data.discount >= 0 && data.discount <= 500000
+        && isValidOptionalString(data, 'promoCode', 40)
+        && data.shippingCost is number && data.shippingCost >= 0 && data.shippingCost <= 5000
+        && data.total is number && data.total >= 0 && data.total <= 500000
+        && data.deliveryMethod in ['standard', 'express', 'pickup']
+        && data.paymentMethod in ['card', 'uzcard', 'cod']
+        && isValidShipping(data.shipping)
+        && data.estimatedDelivery is string && data.estimatedDelivery.size() >= 4 && data.estimatedDelivery.size() <= 30
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrderItem(data, orderId, itemId) {
+      return data.keys().hasOnly([
+          'id', 'orderId', 'userId', 'bookId', 'slug', 'title', 'author',
+          'format', 'isbn', 'unitPrice', 'quantity', 'lineTotal',
+          'coverImage', 'coverStyle', 'createdAt'
+        ])
+        && data.id == itemId && isValidId(data.id)
+        && data.orderId == orderId && isValidId(data.orderId)
+        && isValidId(data.userId)
+        && isValidId(data.bookId)
+        && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 140
+        && isLocalizedMap(data.title)
+        && isLocalizedMap(data.author)
+        && data.format in ['hardcover', 'paperback', 'collectors', 'ebook']
+        && isValidOptionalString(data, 'isbn', 40)
+        && data.unitPrice is number && data.unitPrice >= 0 && data.unitPrice <= 50000
+        && data.quantity is number && data.quantity >= 1 && data.quantity <= 50
+        && data.lineTotal is number && data.lineTotal >= 0 && data.lineTotal <= 500000
+        && isValidOptionalString(data, 'coverImage', 250000)
+        && data.coverStyle is map && data.coverStyle.size() == 5
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPayment(data, paymentId) {
+      return data.keys().hasAll([
+          'id', 'orderId', 'orderNumber', 'userId', 'amount', 'currency',
+          'method', 'status', 'simulatedRef', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'orderId', 'orderNumber', 'userId', 'amount', 'currency',
+          'method', 'status', 'simulatedRef', 'failureReason', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == paymentId && isValidId(data.id)
+        && isValidId(data.orderId)
+        && data.orderNumber is string && data.orderNumber.size() >= 4 && data.orderNumber.size() <= 40
+        && isValidId(data.userId)
+        && data.amount is number && data.amount >= 0 && data.amount <= 500000
+        && data.currency == 'USD'
+        && data.method in ['card', 'uzcard', 'cod']
+        && data.status in ['pending', 'successful', 'failed', 'refunded']
+        && data.simulatedRef is string && data.simulatedRef.size() >= 4 && data.simulatedRef.size() <= 80
+        && isValidOptionalString(data, 'failureReason', 240)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReview(data, reviewId) {
+      return data.keys().hasAll([
+          'id', 'bookId', 'userId', 'authorName', 'location',
+          'rating', 'title', 'comment', 'verified', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'bookId', 'userId', 'authorName', 'location',
+          'rating', 'title', 'comment', 'verified', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == reviewId && isValidId(data.id)
+        && isValidId(data.bookId)
+        && isValidId(data.userId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120
+        && data.location is string && data.location.size() <= 100
+        && data.rating is number && data.rating >= 1 && data.rating <= 5
+        && isValidLocalizedText(data.title, 180)
+        && isValidLocalizedText(data.comment, 1500)
+        && data.verified is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTelegramLinkCode(data, codeId) {
+      return data.keys().hasAll(['code', 'userId', 'email', 'locale', 'used', 'expiresAt', 'createdAt'])
+        && data.keys().hasOnly(['code', 'userId', 'email', 'locale', 'used', 'expiresAt', 'createdAt'])
+        && data.code is string && data.code == codeId
+        && data.code.size() >= 16 && data.code.size() <= 64
+        && data.code.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidId(data.userId)
+        && isValidEmail(data.email)
+        && data.locale in ['en', 'ru', 'uz']
+        && data.used is bool
+        && data.expiresAt is timestamp
+        && data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection Match Blocks (All 9 Collections Secured)
+    // =========================================================================
+
+    // 1. Users (PII strictly isolated to Owner or Admin; zero self-promotion)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isValidUser(incoming(), userId)
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (incoming().role == 'customer' || isAdmin());
+
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidUser(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Admin can manage user roles and profile name
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'updatedAt']))
+          ||
+          // Tier 2: Owner can update their own non-privilege profile fields (and clear telegram link)
+          (isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().email == existing().email
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'avatarUrl', 'phone', 'city', 'country', 'address', 'postalCode',
+              'telegramChatId', 'telegramUsername', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if false;
+    }
+
+    // 2. Admins (Trusted RBAC lookup; strictly admin-only mutations)
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(userId)
+        && isValidAdminGrant(incoming(), userId)
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isAdmin() && isValidId(userId) && userId != request.auth.uid;
+    }
+
+    // 3. Categories (Public read for published; Admin-only write)
+    match /categories/{categoryId} {
+      allow get: if isValidId(categoryId) && (isAdmin() || existing().published == true);
+      allow list: if isAdmin() || existing().published == true;
+
+      allow create: if isAdmin()
+        && isValidId(categoryId)
+        && isValidCategory(incoming(), categoryId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(categoryId)
+        && isValidCategory(incoming(), categoryId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'slug', 'name', 'description', 'displayOrder', 'published', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(categoryId);
+    }
+
+    // 4. Books (Public read for published; Admin-only write)
+    match /books/{bookId} {
+      allow get: if isValidId(bookId) && (isAdmin() || existing().published == true);
+      allow list: if isAdmin() || existing().published == true;
+
+      allow create: if isAdmin()
+        && isValidId(bookId)
+        && isValidBook(incoming(), bookId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(bookId)
+        && isValidBook(incoming(), bookId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'slug', 'title', 'subtitle', 'author', 'category', 'categoryId',
+          'collectionIds', 'editionLanguage', 'availableLanguages', 'publishedYear',
+          'pages', 'publisher', 'dimensions', 'paperStock', 'rating', 'reviewCount',
+          'featured', 'bestseller', 'newRelease', 'published', 'price', 'stock',
+          'isbn', 'coverImage', 'coverStyle', 'editions', 'synopsis', 'editorialNote',
+          'excerptChapterTitle', 'excerpt', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(bookId);
+    }
+
+    // 5. Carts (Strictly owner-only)
+    match /carts/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidCart(incoming(), userId)
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidCart(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['items', 'appliedPromo', 'updatedAt']);
+
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    // 6. Favorites / Reading List (Strictly owner-only)
+    match /favorites/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidFavorites(incoming(), userId)
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidFavorites(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['bookIds', 'updatedAt']);
+
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    // 7. Orders (Owner & Admin read; Owner create; Tiered update with Terminal State Lock)
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && (
+        isAdmin() || (isSignedIn() && existing().userId == request.auth.uid)
+      );
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+
+      allow create: if isSignedIn()
+        && isValidId(orderId)
+        && isValidOrder(incoming(), orderId)
+        && incoming().userId == request.auth.uid
+        && incoming().status in ['pending', 'confirmed', 'cancelled']
+        && incoming().paymentStatus in ['pending', 'successful', 'failed']
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(orderId)
+        && isValidOrder(incoming(), orderId)
+        && incoming().id == existing().id
+        && incoming().orderNumber == existing().orderNumber
+        && incoming().userId == existing().userId
+        && incoming().subtotal == existing().subtotal
+        && incoming().discount == existing().discount
+        && incoming().shippingCost == existing().shippingCost
+        && incoming().total == existing().total
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Admin can update order status, payment status, inventory flag, and ETA
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'paymentStatus', 'estimatedDelivery', 'inventoryDeducted', 'updatedAt'
+          ]))
+          ||
+          // Tier 2a: Owner may cancel a non-terminal order
+          (existing().userId == request.auth.uid
+            && !(existing().status in ['delivered', 'cancelled', 'shipped'])
+            && incoming().status == 'cancelled'
+            && incoming().paymentStatus == existing().paymentStatus
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          ||
+          // Tier 2b: Owner may settle/retry a pending or failed simulated payment
+          (existing().userId == request.auth.uid
+            && existing().paymentStatus in ['pending', 'failed']
+            && !(existing().status in ['delivered', 'cancelled', 'shipped'])
+            && incoming().paymentStatus in ['pending', 'successful', 'failed']
+            && incoming().status in ['pending', 'confirmed']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'paymentStatus', 'inventoryDeducted', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if false;
+
+      // 7b. Order Items Subcollection (Master Gate bound to parent Order ownership)
+      match /items/{itemId} {
+        allow get: if isValidId(orderId) && isValidId(itemId) && (
+          isAdmin()
+          || (isSignedIn() && get(/databases/$(database)/documents/orders/$(orderId)).data.userId == request.auth.uid)
+        );
+        allow list: if isValidId(orderId) && (
+          isAdmin()
+          || (isSignedIn() && get(/databases/$(database)/documents/orders/$(orderId)).data.userId == request.auth.uid)
+        );
+
+        allow create: if isSignedIn()
+          && isValidId(orderId)
+          && isValidId(itemId)
+          && isValidOrderItem(incoming(), orderId, itemId)
+          && incoming().userId == request.auth.uid
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/orders/$(orderId));
+
+        allow update, delete: if false;
+      }
+    }
+
+    // 8. Payments (Atomic with Order creation via existsAfter; pending/successful/failed/refunded)
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && (
+        isAdmin() || (isSignedIn() && existing().userId == request.auth.uid)
+      );
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+
+      allow create: if isSignedIn()
+        && isValidId(paymentId)
+        && isValidPayment(incoming(), paymentId)
+        && incoming().userId == request.auth.uid
+        && incoming().status in ['pending', 'successful', 'failed']
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/orders/$(incoming().orderId));
+
+      allow update: if isSignedIn()
+        && isValidId(paymentId)
+        && isValidPayment(incoming(), paymentId)
+        && incoming().id == existing().id
+        && incoming().orderId == existing().orderId
+        && incoming().orderNumber == existing().orderNumber
+        && incoming().userId == existing().userId
+        && incoming().amount == existing().amount
+        && incoming().currency == existing().currency
+        && incoming().method == existing().method
+        && incoming().simulatedRef == existing().simulatedRef
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'failureReason', 'updatedAt']))
+          || (existing().userId == request.auth.uid
+            && existing().status in ['pending', 'failed']
+            && incoming().status in ['pending', 'successful', 'failed']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'failureReason', 'updatedAt']))
+        );
+
+      allow delete: if false;
+    }
+
+    // 9. Reviews (Public read; Authenticated author write bound to existing Book)
+    match /reviews/{reviewId} {
+      allow get: if isValidId(reviewId);
+      allow list: if true;
+
+      allow create: if isSignedIn()
+        && isValidId(reviewId)
+        && isValidReview(incoming(), reviewId)
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/books/$(incoming().bookId));
+
+      allow update: if isSignedIn()
+        && isValidId(reviewId)
+        && isValidReview(incoming(), reviewId)
+        && incoming().id == existing().id
+        && incoming().bookId == existing().bookId
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'title', 'comment', 'verified', 'updatedAt']))
+          || (existing().userId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'title', 'comment', 'updatedAt']))
+        );
+
+      allow delete: if isValidId(reviewId) && (
+        isAdmin() || (isSignedIn() && existing().userId == request.auth.uid)
+      );
+    }
+
+    // 10. Telegram Link Codes (Owner creates short-lived link code; backend Admin SDK redeems it)
+    match /telegramLinkCodes/{code} {
+      allow get: if isSignedIn() && isValidId(code) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+
+      allow create: if isSignedIn()
+        && isValidTelegramLinkCode(incoming(), code)
+        && incoming().userId == request.auth.uid
+        && incoming().used == false
+        && incoming().createdAt == request.time
+        && incoming().expiresAt > request.time;
+
+      allow update: if false;
+
+      allow delete: if isSignedIn() && isValidId(code) && existing().userId == request.auth.uid;
+    }
+
+    // 11. Telegram Sessions (Backend Admin SDK creates/updates; owner can view or unlink)
+    match /telegramSessions/{chatId} {
+      allow get: if isSignedIn() && isValidId(chatId) && (
+        isAdmin() || existing().userId == request.auth.uid
+      );
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create, update: if false;
+      allow delete: if isSignedIn() && isValidId(chatId) && (
+        isAdmin() || existing().userId == request.auth.uid
+      );
+    }
+
+    // 12. Telegram Updates Deduplication Log (Strictly backend Admin SDK only)
+    match /telegramUpdates/{updateId} {
+      allow read, write: if false;
+    }
+  }
+}

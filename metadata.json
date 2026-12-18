@@ -1,0 +1,8 @@
+{
+  "name": "BookVerse",
+  "description": "A curated literary bookstore and editorial salon featuring rare, contemporary, and multilingual editions in English, Russian, and Uzbek.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

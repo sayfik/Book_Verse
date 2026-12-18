@@ -1,0 +1,390 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Registered BookVerse reader or administrator profile. PII is restricted strictly to the owner and admins.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["customer", "admin"] },
+        "avatarUrl": { "type": "string", "maxLength": 1000 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "city": { "type": "string", "maxLength": 100 },
+        "country": { "type": "string", "maxLength": 100 },
+        "address": { "type": "string", "maxLength": 240 },
+        "postalCode": { "type": "string", "maxLength": 30 },
+        "telegramChatId": { "type": "string", "maxLength": 40 },
+        "telegramUsername": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "AdminGrant": {
+      "title": "AdminGrant",
+      "description": "Trusted administrator lookup document enforcing RBAC without client-editable claims.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedBy", "createdAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Multilingual book genre category managed by administrators.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-z0-9\\-]+$" },
+        "name": { "type": "object", "description": "LocalizedText { en, ru, uz }" },
+        "description": { "type": "object", "description": "LocalizedText { en, ru, uz }" },
+        "displayOrder": { "type": "number" },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "slug", "name", "description", "displayOrder", "published", "createdAt", "updatedAt"]
+    },
+    "Book": {
+      "title": "Book",
+      "description": "Multilingual curated book edition stored in Firestore with stock, pricing, and publishing state.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 140, "pattern": "^[a-z0-9\\-]+$" },
+        "title": { "type": "object" },
+        "subtitle": { "type": "object" },
+        "author": { "type": "object" },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "categoryId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "collectionIds": { "type": "array" },
+        "editionLanguage": { "type": "string", "enum": ["en", "ru", "uz"] },
+        "availableLanguages": { "type": "array" },
+        "publishedYear": { "type": "number" },
+        "pages": { "type": "number" },
+        "publisher": { "type": "object" },
+        "dimensions": { "type": "string", "maxLength": 60 },
+        "paperStock": { "type": "object" },
+        "rating": { "type": "number" },
+        "reviewCount": { "type": "number" },
+        "featured": { "type": "boolean" },
+        "bestseller": { "type": "boolean" },
+        "newRelease": { "type": "boolean" },
+        "published": { "type": "boolean" },
+        "price": { "type": "number" },
+        "stock": { "type": "number" },
+        "isbn": { "type": "string", "minLength": 5, "maxLength": 40 },
+        "coverImage": { "type": "string", "maxLength": 1000 },
+        "coverStyle": { "type": "object" },
+        "editions": { "type": "array" },
+        "synopsis": { "type": "object" },
+        "editorialNote": { "type": "object" },
+        "excerptChapterTitle": { "type": "object" },
+        "excerpt": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "slug",
+        "title",
+        "subtitle",
+        "author",
+        "category",
+        "categoryId",
+        "collectionIds",
+        "editionLanguage",
+        "availableLanguages",
+        "publishedYear",
+        "pages",
+        "publisher",
+        "dimensions",
+        "paperStock",
+        "rating",
+        "reviewCount",
+        "featured",
+        "published",
+        "price",
+        "stock",
+        "isbn",
+        "coverStyle",
+        "editions",
+        "synopsis",
+        "editorialNote",
+        "excerptChapterTitle",
+        "excerpt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Cart": {
+      "title": "Cart",
+      "description": "Authenticated user's persistent shopping bag.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "items": { "type": "array" },
+        "appliedPromo": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "items", "updatedAt"]
+    },
+    "Favorites": {
+      "title": "Favorites",
+      "description": "Authenticated user's saved reading list of book IDs.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookIds": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "bookIds", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Server-validated simulated customer order record with shipping details and lifecycle status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderNumber": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "preparing", "shipped", "delivered", "cancelled"] },
+        "paymentStatus": { "type": "string", "enum": ["pending", "successful", "failed", "refunded"] },
+        "paymentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "simulatedRef": { "type": "string", "minLength": 4, "maxLength": 80 },
+        "inventoryDeducted": { "type": "boolean" },
+        "items": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "discount": { "type": "number" },
+        "promoCode": { "type": "string", "maxLength": 40 },
+        "shippingCost": { "type": "number" },
+        "total": { "type": "number" },
+        "deliveryMethod": { "type": "string", "enum": ["standard", "express", "pickup"] },
+        "paymentMethod": { "type": "string", "enum": ["card", "uzcard", "cod"] },
+        "shipping": { "type": "object" },
+        "estimatedDelivery": { "type": "string", "maxLength": 30 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "orderNumber",
+        "userId",
+        "status",
+        "paymentStatus",
+        "items",
+        "subtotal",
+        "discount",
+        "shippingCost",
+        "total",
+        "deliveryMethod",
+        "paymentMethod",
+        "shipping",
+        "estimatedDelivery",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OrderItem": {
+      "title": "OrderItem",
+      "description": "Normalized server-priced order line item stored under /orders/{orderId}/items/{itemId}.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "title": { "type": "object" },
+        "author": { "type": "object" },
+        "format": { "type": "string", "enum": ["hardcover", "paperback", "collectors", "ebook"] },
+        "isbn": { "type": "string", "maxLength": 40 },
+        "unitPrice": { "type": "number" },
+        "quantity": { "type": "number" },
+        "lineTotal": { "type": "number" },
+        "coverImage": { "type": "string", "maxLength": 1000 },
+        "coverStyle": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "orderId",
+        "userId",
+        "bookId",
+        "slug",
+        "title",
+        "author",
+        "format",
+        "unitPrice",
+        "quantity",
+        "lineTotal",
+        "coverStyle",
+        "createdAt"
+      ]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Simulated payment record linked atomically to an order (pending, successful, failed, or refunded). Never stores real card details.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderNumber": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["USD"] },
+        "method": { "type": "string", "enum": ["card", "uzcard", "cod"] },
+        "status": { "type": "string", "enum": ["pending", "successful", "failed", "refunded"] },
+        "simulatedRef": { "type": "string", "minLength": 4, "maxLength": 80 },
+        "failureReason": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "orderId",
+        "orderNumber",
+        "userId",
+        "amount",
+        "currency",
+        "method",
+        "status",
+        "simulatedRef",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Verified reader review associated with a published book.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "location": { "type": "string", "maxLength": 100 },
+        "rating": { "type": "number" },
+        "title": { "type": "object" },
+        "comment": { "type": "object" },
+        "verified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "bookId",
+        "userId",
+        "authorName",
+        "location",
+        "rating",
+        "title",
+        "comment",
+        "verified",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TelegramLinkCode": {
+      "title": "TelegramLinkCode",
+      "description": "Short-lived single-use cryptographic code linking an authenticated BookVerse user to their Telegram chat.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 16, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "locale": { "type": "string", "enum": ["en", "ru", "uz"] },
+        "used": { "type": "boolean" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "userId", "email", "locale", "used", "expiresAt", "createdAt"]
+    },
+    "TelegramSession": {
+      "title": "TelegramSession",
+      "description": "Verified link between a Telegram chatId and a BookVerse Firebase userId for /orders and status notifications.",
+      "type": "object",
+      "properties": {
+        "chatId": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "username": { "type": "string", "maxLength": 80 },
+        "locale": { "type": "string", "enum": ["en", "ru", "uz"] },
+        "linkedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["chatId", "userId", "email", "locale", "linkedAt", "updatedAt"]
+    },
+    "TelegramUpdate": {
+      "title": "TelegramUpdate",
+      "description": "Server-only deduplication log of processed Telegram webhook update_id values.",
+      "type": "object",
+      "properties": {
+        "updateId": { "type": "number" },
+        "chatId": { "type": "string", "maxLength": 40 },
+        "command": { "type": "string", "maxLength": 64 },
+        "processedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["updateId", "processedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "User profile documents containing PII, readable only by the owner or verified administrators."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminGrant" },
+      "description": "Trusted administrator role grants managed exclusively by existing administrators."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Catalog book categories; published categories are publicly readable, writes require admin privileges."
+    },
+    "/books/{bookId}": {
+      "schema": { "$ref": "#/entities/Book" },
+      "description": "Multilingual book catalog; published books are publicly readable, writes require admin privileges."
+    },
+    "/carts/{userId}": {
+      "schema": { "$ref": "#/entities/Cart" },
+      "description": "Per-user persistent shopping bag accessible only by its owner."
+    },
+    "/favorites/{userId}": {
+      "schema": { "$ref": "#/entities/Favorites" },
+      "description": "Per-user saved reading list accessible only by its owner."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Server-validated simulated orders readable strictly by their owning customer or administrators."
+    },
+    "/orders/{orderId}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/OrderItem" },
+      "description": "Normalized server-priced order line items bound to their parent order via Master Gate ownership check."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/Payment" },
+      "description": "Simulated payment records linked atomically to orders supporting pending, successful, failed, and refunded statuses."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Publicly readable reader reviews bound to existing books; writable only by verified authenticated authors."
+    },
+    "/telegramLinkCodes/{code}": {
+      "schema": { "$ref": "#/entities/TelegramLinkCode" },
+      "description": "One-time account-linking codes owned by the authenticated user and redeemed by the Telegram Bot backend."
+    },
+    "/telegramSessions/{chatId}": {
+      "schema": { "$ref": "#/entities/TelegramSession" },
+      "description": "Verified Telegram chat-to-user sessions managed by the backend Admin SDK and readable/revocable by the owner."
+    },
+    "/telegramUpdates/{updateId}": {
+      "schema": { "$ref": "#/entities/TelegramUpdate" },
+      "description": "Server-only Telegram webhook deduplication registry inaccessible from clients."
+    }
+  }
+}
