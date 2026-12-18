@@ -2,9 +2,9 @@ FROM node:22-slim
 
 WORKDIR /app
 
-# Install all dependencies (including vite/tailwindcss/tsx for build & server runtime)
+# Install all dependencies (explicitly including devDependencies even if NODE_ENV=production is set in Railway)
 COPY package.json ./
-RUN npm install --include=dev --legacy-peer-deps
+RUN NPM_CONFIG_PRODUCTION=false npm install --include=dev --legacy-peer-deps
 
 # Copy application source
 COPY . .
