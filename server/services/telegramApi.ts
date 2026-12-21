@@ -13,22 +13,57 @@ export interface SendMessageOptions {
   inlineKeyboard?: TelegramInlineButton[][];
 }
 
+const TELEGRAM_TOKEN_REGEX = /^\d{5,20}:[A-Za-z0-9_-]{20,120}$/;
+
+function stripWrappingQuotes(raw: string): string {
+  const trimmed = raw.trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
 export function getTelegramBotToken(): string | null {
-  const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  const raw = process.env.TELEGRAM_BOT_TOKEN;
+  if (!raw) return null;
+  const token = stripWrappingQuotes(raw);
   if (!token || token.startsWith('YOUR_')) return null;
+  if (!TELEGRAM_TOKEN_REGEX.test(token)) {
+    logger.warn('telegram-api', 'TELEGRAM_BOT_TOKEN does not match expected Telegram token format');
+    return null;
+  }
   return token;
 }
 
 export function getTelegramWebhookSecret(): string | null {
-  const secret = process.env.TELEGRAM_WEBHOOK_SECRET?.trim();
+  const raw = process.env.TELEGRAM_WEBHOOK_SECRET;
+  if (!raw) return null;
+  const secret = stripWrappingQuotes(raw);
   if (!secret || secret.startsWith('YOUR_')) return null;
   return secret;
 }
 
 export function getTelegramBotUsername(): string | null {
-  const raw = process.env.TELEGRAM_BOT_USERNAME?.trim().replace(/^@/, '');
-  if (!raw || raw.startsWith('YOUR_')) return null;
-  return raw;
+  const raw = process.env.TELEGRAM_BOT_USERNAME;
+  if (!raw) return null;
+  const username = stripWrappingQuotes(raw).replace(/^@/, '');
+  if (!username || username.startsWith('YOUR_')) return null;
+  return username;
+}
+
+export function getPublicAppUrl(): string {
+  const raw = process.env.APP_URL || process.env.RAILWAY_PUBLIC_DOMAIN || '';
+  const cleaned = stripWrappingQuotes(raw).replace(/\/+$/, '');
+  if (!cleaned || cleaned === 'MY_APP_URL' || cleaned.includes('${{')) {
+    return 'https://bookverse.uz';
+  }
+  if (/^https?:\/\//i.test(cleaned)) {
+    return cleaned;
+  }
+  return `https://${cleaned}`;
 }
 
 export function verifyTelegramWebhookSecret(
@@ -50,6 +85,33 @@ export function escapeHtml(value: string): string {
     .replace(/"/g, '&quot;');
 }
 
+function buildTelegramEndpoint(token: string, method: string): string {
+  // CRITICAL: Do NOT encodeURIComponent(token) because Telegram requires the literal ":" separator
+  // in /bot<id>:<hash>/<method>. Token is strictly validated by TELEGRAM_TOKEN_REGEX above.
+  return `https://api.telegram.org/bot${token}/${method}`;
+}
+
+export async function callTelegramApi(
+  method: string,
+  payload: Record<string, unknown>
+): Promise<{ ok: boolean; status: number; body: string }> {
+  const token = getTelegramBotToken();
+  if (!token) {
+    return { ok: false, status: 0, body: 'TELEGRAM_BOT_TOKEN not configured' };
+  }
+
+  const endpoint = buildTelegramEndpoint(token, method);
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(10_000),
+  });
+
+  const body = await response.text().catch(() => '');
+  return { ok: response.ok, status: response.status, body };
+}
+
 export async function sendTelegramMessage(
   chatId: string | number,
   text: string,
@@ -63,14 +125,15 @@ export async function sendTelegramMessage(
     return false;
   }
 
-  const endpoint = `https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`;
-  const payload: Record<string, unknown> = {
+  const endpoint = buildTelegramEndpoint(token, 'sendMessage');
+  const basePayload: Record<string, unknown> = {
     chat_id: chatId,
     text: text.slice(0, 4000),
     parse_mode: options.parseMode ?? 'HTML',
     disable_web_page_preview: options.disableWebPagePreview ?? true,
   };
 
+  const payload: Record<string, unknown> = { ...basePayload };
   if (options.inlineKeyboard && options.inlineKeyboard.length > 0) {
     payload.reply_markup = { inline_keyboard: options.inlineKeyboard };
   }
@@ -96,6 +159,12 @@ export async function sendTelegramMessage(
         body: errBody.slice(0, 240),
       });
 
+      // If Telegram rejected an inline button URL or HTML formatting, retry plain text so the user still gets a reply
+      if (response.status === 400 && payload.reply_markup) {
+        delete payload.reply_markup;
+        continue;
+      }
+
       if (response.status < 500 && response.status !== 429) {
         return false;
       }
@@ -109,4 +178,54 @@ export async function sendTelegramMessage(
   }
 
   return false;
+}
+
+/**
+ * Automatically registers Telegram bot commands menu and webhook in production
+ * when TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, and a public HTTPS APP_URL are present.
+ */
+export async function syncTelegramBotSetup(): Promise<void> {
+  const token = getTelegramBotToken();
+  if (!token) return;
+
+  try {
+    const commandsRes = await callTelegramApi('setMyCommands', {
+      commands: [
+        { command: 'start', description: 'Добро пожаловать / Welcome' },
+        { command: 'catalog', description: 'Каталог книг / Book catalog' },
+        { command: 'orders', description: 'Мои заказы / My orders' },
+        { command: 'contact', description: 'Контакты и поддержка / Support' },
+        { command: 'help', description: 'Справка по командам / Help' },
+      ],
+    });
+    if (commandsRes.ok) {
+      logger.info('telegram-api', 'Synced Telegram bot command menu');
+    } else {
+      logger.warn('telegram-api', 'Failed to sync Telegram command menu', {
+        status: commandsRes.status,
+        body: commandsRes.body.slice(0, 200),
+      });
+    }
+
+    const secret = getTelegramWebhookSecret();
+    const appUrl = getPublicAppUrl();
+    if (secret && appUrl.startsWith('https://') && appUrl !== 'https://bookverse.uz') {
+      const webhookUrl = `${appUrl}/api/telegram/webhook`;
+      const hookRes = await callTelegramApi('setWebhook', {
+        url: webhookUrl,
+        secret_token: secret,
+        allowed_updates: ['message'],
+      });
+      if (hookRes.ok) {
+        logger.info('telegram-api', 'Verified Telegram webhook registration', { webhookUrl });
+      } else {
+        logger.warn('telegram-api', 'Failed to verify Telegram webhook registration', {
+          status: hookRes.status,
+          body: hookRes.body.slice(0, 200),
+        });
+      }
+    }
+  } catch (err) {
+    logger.warn('telegram-api', 'Non-blocking Telegram startup sync error', { error: err });
+  }
 }

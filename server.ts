@@ -8,6 +8,7 @@ import { errorHandler } from './server/middleware/validation.ts';
 import { adminRouter } from './server/routes/admin.ts';
 import { ordersRouter } from './server/routes/orders.ts';
 import { telegramRouter } from './server/routes/telegram.ts';
+import { syncTelegramBotSetup } from './server/services/telegramApi.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -70,6 +71,9 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`BookVerse server listening on http://0.0.0.0:${PORT}`);
+    if (isProduction) {
+      void syncTelegramBotSetup();
+    }
   });
 }
 

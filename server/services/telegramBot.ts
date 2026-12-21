@@ -1,5 +1,5 @@
 import { logger } from '../utils/logger.ts';
-import { escapeHtml, sendTelegramMessage } from './telegramApi.ts';
+import { escapeHtml, getPublicAppUrl, sendTelegramMessage } from './telegramApi.ts';
 import {
   getLinkedChatIdForUser,
   getLinkedSessionByChatId,
@@ -28,11 +28,7 @@ export interface TelegramUpdatePayload {
 }
 
 function getAppBaseUrl(): string {
-  const raw = process.env.APP_URL?.trim();
-  if (!raw || raw === 'MY_APP_URL') {
-    return 'https://bookverse.uz';
-  }
-  return raw.replace(/\/+$/, '');
+  return getPublicAppUrl();
 }
 
 function detectLocale(fromLang?: string, sessionLocale?: BotLocale): BotLocale {
@@ -257,14 +253,19 @@ export async function handleTelegramUpdate(update: TelegramUpdatePayload): Promi
       }
     }
 
+    const catalogBtn =
+      locale === 'ru' ? 'Открыть каталог' : locale === 'uz' ? 'Katalogni ochish' : 'Open BookVerse Catalog';
+    const profileBtn =
+      locale === 'ru' ? 'Мой профиль' : locale === 'uz' ? 'Mening profilim' : 'My Profile';
+
     const replied = await sendTelegramMessage(
       chatId,
       buildWelcomeMessage(locale, message?.from?.first_name ?? ''),
       {
         inlineKeyboard: [
           [
-            { text: 'Open BookVerse Catalog', url: `${appUrl}/catalog` },
-            { text: 'My Profile', url: `${appUrl}/profile` },
+            { text: catalogBtn, url: `${appUrl}/catalog` },
+            { text: profileBtn, url: `${appUrl}/profile` },
           ],
         ],
       }
