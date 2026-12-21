@@ -180,15 +180,52 @@ export async function sendTelegramMessage(
   return false;
 }
 
+export interface TelegramStartupSyncState {
+  checked: boolean;
+  tokenValid: boolean;
+  commandsOk: boolean;
+  webhookOk: boolean;
+  webhookUrl: string | null;
+  lastError: string | null;
+}
+
+const startupSyncState: TelegramStartupSyncState = {
+  checked: false,
+  tokenValid: false,
+  commandsOk: false,
+  webhookOk: false,
+  webhookUrl: null,
+  lastError: null,
+};
+
+export function getTelegramStartupSyncState(): TelegramStartupSyncState {
+  return { ...startupSyncState };
+}
+
 /**
- * Automatically registers Telegram bot commands menu and webhook in production
- * when TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, and a public HTTPS APP_URL are present.
+ * Automatically verifies the bot token and registers Telegram bot commands menu
+ * and webhook in production when TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET,
+ * and a public HTTPS APP_URL are present.
  */
 export async function syncTelegramBotSetup(): Promise<void> {
   const token = getTelegramBotToken();
-  if (!token) return;
+  startupSyncState.checked = true;
+  if (!token) {
+    startupSyncState.lastError = 'TELEGRAM_BOT_TOKEN missing or invalid format';
+    return;
+  }
 
   try {
+    const meRes = await callTelegramApi('getMe', {});
+    startupSyncState.tokenValid = meRes.ok;
+    if (!meRes.ok) {
+      startupSyncState.lastError = `getMe failed (HTTP ${meRes.status})`;
+      logger.warn('telegram-api', 'Telegram getMe failed — check TELEGRAM_BOT_TOKEN', {
+        status: meRes.status,
+      });
+      return;
+    }
+
     const commandsRes = await callTelegramApi('setMyCommands', {
       commands: [
         { command: 'start', description: 'Добро пожаловать / Welcome' },
@@ -198,9 +235,11 @@ export async function syncTelegramBotSetup(): Promise<void> {
         { command: 'help', description: 'Справка по командам / Help' },
       ],
     });
+    startupSyncState.commandsOk = commandsRes.ok;
     if (commandsRes.ok) {
       logger.info('telegram-api', 'Synced Telegram bot command menu');
     } else {
+      startupSyncState.lastError = `setMyCommands failed (HTTP ${commandsRes.status})`;
       logger.warn('telegram-api', 'Failed to sync Telegram command menu', {
         status: commandsRes.status,
         body: commandsRes.body.slice(0, 200),
@@ -211,21 +250,27 @@ export async function syncTelegramBotSetup(): Promise<void> {
     const appUrl = getPublicAppUrl();
     if (secret && appUrl.startsWith('https://') && appUrl !== 'https://bookverse.uz') {
       const webhookUrl = `${appUrl}/api/telegram/webhook`;
+      startupSyncState.webhookUrl = webhookUrl;
       const hookRes = await callTelegramApi('setWebhook', {
         url: webhookUrl,
         secret_token: secret,
         allowed_updates: ['message'],
       });
+      startupSyncState.webhookOk = hookRes.ok;
       if (hookRes.ok) {
         logger.info('telegram-api', 'Verified Telegram webhook registration', { webhookUrl });
       } else {
+        startupSyncState.lastError = `setWebhook failed (HTTP ${hookRes.status})`;
         logger.warn('telegram-api', 'Failed to verify Telegram webhook registration', {
           status: hookRes.status,
           body: hookRes.body.slice(0, 200),
         });
       }
+    } else {
+      startupSyncState.lastError = 'Missing TELEGRAM_WEBHOOK_SECRET or public HTTPS APP_URL';
     }
   } catch (err) {
+    startupSyncState.lastError = 'Network error contacting Telegram Bot API';
     logger.warn('telegram-api', 'Non-blocking Telegram startup sync error', { error: err });
   }
 }

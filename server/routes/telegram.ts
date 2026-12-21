@@ -3,8 +3,10 @@ import { isAdminFirestoreConfigured } from '../firebaseAdmin.ts';
 import { requireAdmin, requireAuth } from '../middleware/auth.ts';
 import { validateBody } from '../middleware/validation.ts';
 import {
+  getPublicAppUrl,
   getTelegramBotToken,
   getTelegramBotUsername,
+  getTelegramStartupSyncState,
   getTelegramWebhookSecret,
   verifyTelegramWebhookSecret,
 } from '../services/telegramApi.ts';
@@ -36,6 +38,8 @@ telegramRouter.get('/status', (_req, res) => {
     webhookSecretConfigured: Boolean(getTelegramWebhookSecret()),
     firestoreAdminConfigured: isAdminFirestoreConfigured(),
     botUsername: getTelegramBotUsername(),
+    appUrl: getPublicAppUrl(),
+    startupSync: getTelegramStartupSyncState(),
   });
 });
 
